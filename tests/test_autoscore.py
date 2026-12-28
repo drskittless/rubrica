@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import null, select
 
 from karma.scoring import maths
+from karma.scoring.latex import try_linear
 from karma_web import autoscore, demo, jobs, processing, reading
 from karma_web.api import create_app
 from karma_web.db import Document, DocumentJob, DocumentPage, MachineScore, Operation, Region, make_engine, make_sessionmaker
@@ -691,7 +692,7 @@ def test_a_second_value_in_another_form_goes_to_the_teacher(client, H, settings,
         page = s.query(DocumentPage).filter_by(document_id=pk, page_no=1).one()
         lines = [_line("x = 2", 0.60), _line(other, 0.70)]
         page.lines = [_line("22) linear equations", 0.50), *lines]
-        page.maths_lines = [{**ln, "model": "stub-maths"} for ln in lines] if path == "maths" else null()
+        page.maths_lines = [_latex_line(ln["text"], ln["box"][1]) for ln in lines] if path == "maths" else null()
         s.commit()
     got = _rescore(sessions, b["id"])["S1"]
     assert got[:2] == ("none", True) and "disagrees" in got[2], got
@@ -717,3 +718,57 @@ def test_agreeing_lines_are_still_consistent(texts, check):
                                    ["x = 2", "22) equations", "= 9"]])
 def test_disagreeing_continuations_and_case_are_seen(texts):
     assert "disagrees" in _clash(*texts)
+
+
+def _latex_line(latex, y=0.6, confidence=0.999):
+    """A stored maths line as processing builds it: `text` is what try_linear really makes of the LaTeX."""
+    return {**_line(latex, y), "text": try_linear(latex), "latex": latex, "confidence": confidence,
+            "model": "stub-maths"}
+
+
+def _outcome(path, texts, check):
+    """"award" or "refer" for these lines in reading order, scored as score_booklet does on either path."""
+    if path == "maths":
+        got = autoscore._maths([_latex_line(t) for t in texts], check, "")
+        return "award" if got[0] == "award" else "refer"
+    lines = [{"text": t} for t in texts]
+    used = next(ln for ln in lines if maths.verify_step(ln["text"], check).status is maths.Status.EVIDENCED)
+    return "refer" if autoscore._contradiction(lines, used, check) else "award"
+
+
+BESIDE_X_IS_2 = {
+    "refer": ["X = 9", "x = 9.", "x = 9,", ": x = 9", "x : 9", "= 9", "∴ x = 9", "=> x = 9", "Hence x = 9",
+              "So x = 9", "Therefore, x = 9", "thus x = 9", "Ans: x = 9", "x = 9 cm", "x = 9 mm", "x = 9 km",
+              "x = 9 m", "x = 9 kg", "x = 9 g", "x = 9 cm^2", "x = 9 cm²", "x = 9 m^3", "x = 9 units",
+              "x = 9 sq units", "x = 9 cm squared", "x ： 9", "x ＝ 9"],
+    "award": ["x = 2", "X = 2.", "= 2", "x : 2", "x : y = 2 : 1", "x = 8 : 4", "Hence x = 2", "x = 2 cm", "x = 2 m",
+              "x = 2 sq units", "x ＝ 2", "9"]}
+
+TABLE = [(["x = 2", other], "2", want) for want, forms in BESIDE_X_IS_2.items() for other in forms] + [
+    (["x = 2", "2", "x = 9"], "2", "refer"),                       # the variable comes from any evidencing line
+    (["x = 2", "m = 3", "x = 2m"], "2", "refer"),                  # here m is an unknown, not metres
+    (["x = 2", "22) equations", "= 9"], "2", "refer"), (["x = 2", "8 + 118", "= 126"], "2", "refer"),
+    (["x = 2", "AB = 10", "= 10"], "2", "award"), (["x = 2", "LHS = 2 + 3", "= 5"], "2", "award"),
+    (["x = 2", "y = 3 + 4", "= 7"], "2", "award"), (["x = 18/2", "= 9"], "9", "award"),
+    (["a = 5", "A = 25"], "5", "award"), (["R = 14", "r = 7"], "14", "award"),
+    (["A = a^2", "A = a^2"], "a^2", "award"), (["X = x^2", "X = x^2"], "x^2", "award"),
+    (["S = R+r", "S = R+r"], "R+r", "award"), (["c = a+b", "c = a+b"], "a+b", "award")]
+
+
+@pytest.mark.parametrize("path", ["ppocr", "maths"])
+@pytest.mark.parametrize("texts, check, want", TABLE)
+def test_which_answers_are_awarded_and_which_go_to_the_teacher(path, texts, check, want):
+    assert _outcome(path, texts, check) == want
+
+
+@pytest.mark.parametrize("latex", [r"x = 9,", r": x = 9", r"x : 9", r"\implies x=9", r"\Rightarrow x = 9,",
+                                   r"x = 9 \text{ cm}", r"x = 9\,\mathrm{cm}^{2}", r"\text{Hence } x = 9",
+                                   r"x = 9 \text{ sq. units}", r"$x = 9,$"])
+def test_latex_the_maths_checker_refuses_is_still_compared(latex):
+    assert try_linear(latex) == ""                                  # the stored text of such a line is empty
+    assert _outcome("maths", ["x = 2", latex], "2") == "refer"
+
+
+def test_the_evidence_may_be_the_most_confident_line_without_a_variable():
+    lines = [_latex_line("x = 2", confidence=0.95), _latex_line("2", confidence=0.99), _latex_line("x = 9")]
+    assert autoscore._maths(lines, "2", "")[0] == "none"
