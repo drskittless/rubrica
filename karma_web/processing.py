@@ -563,14 +563,15 @@ def _covered(row: DocumentPage, boxes: list, spans=None) -> bool:
     return True
 
 
-def _maths_due(s: Session, settings, d: Document, keys: list[tuple[int, int]], run: _MathsRun) -> tuple[list, list]:
+def _maths_due(s: Session, settings, d: Document, keys: list[tuple[int, int]], run: _MathsRun,
+               st=None) -> tuple[list, list]:
     """(pages of `keys`, those to read now with their answer line boxes), from fresh rows: a page can be turned or
     rescanned at any time. A page is due while unread, or when its complete reading misses a line the answer now has.
     Both lists are empty for an exam the maths reader does not read. Call under the write lock."""
     from karma_web import autoscore
     from karma_web.state import load
 
-    st = load(s, s.get(Booklet, d.booklet_pk))
+    st = st or load(s, s.get(Booklet, d.booklet_pk))
     if st.exam.reader_kind() != "maths" or not settings.maths_model:
         return [], []
     views = {(p.page_no, p.revision): p for p in s.scalars(
@@ -598,6 +599,24 @@ def _maths_due(s: Session, settings, d: Document, keys: list[tuple[int, int]], r
         if unread:
             due.append((row, boxes))
     return rows, due
+
+
+def unread_pages(s: Session, settings, st) -> list[int]:
+    """Numbers of the current pages the machine has not read, for the warning before sign-off and publish (it blocks
+    nothing). A page is unread with no stored reading or no text, or while the maths reader still owes it a reading or
+    lost a line of it. PDF text counts as read; confirmed blanks are never listed; empty when page reading is off."""
+    if not settings.hwr_model or settings.job_mode == "off":
+        return []
+    d = booklet_document(s, st.booklet.id)
+    views = page_views(s, st.booklet.id)
+    current = {(p.page_no, p.revision): p for p in st.capture.current()}
+    unread = {k for k in current if k not in views or views[k].text_source == "none"}
+    if d is not None:                                       # both lists are empty unless the maths reader applies
+        rows, due = _maths_due(s, settings, d, list(current), _MathsRun(), st)
+        owed = [r for r in rows if r.maths_lines is None or r.maths_incomplete] + [r for r, _ in due]
+        unread |= {(r.page_no, r.revision) for r in owed if r.text_source != "pdf_text"}
+    blank = st.capture.confirmed_blanks                     # a rescan with writing on it is no longer blank
+    return sorted(k[0] for k in unread if not (current[k].blank_suspected and k[0] in blank))
 
 
 def _maths_pass(s: Session, settings, d: Document, keys: list[tuple[int, int]], run: _MathsRun | None = None) -> str:

@@ -9,7 +9,7 @@ Agent: see `.claude/agents/` for canonical roles.
 ## Public API
 - `api.ts`: `api`, `session`, `opId`, `ApiError` and response types.
 - `auth.tsx`: `AuthProvider`, `useAuth`, `can`, `ROLE_LABEL`.
-- `format.ts`: `marks`, `stepMarks`, `questionMarkText`, `pct`, `STATE_LABEL`, `STATE_STYLE`, `DECISION_LABEL`.
+- `format.ts`: `marks`, `stepMarks`, `questionMarkText`, `pct`, `STATE_LABEL`, `STATE_STYLE`, `DECISION_LABEL`, `releaseQuestion`.
 - `mode.ts`: `demoMode`, `useDemoMode`.
 
 ## Depends on

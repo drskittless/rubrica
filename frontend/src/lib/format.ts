@@ -45,3 +45,15 @@ export const DECISION_LABEL: Record<Decision, string> = { award: "Awarded", no_a
 export function pct(n: number | null | undefined): string {
   return n === null || n === undefined ? "—" : `${n.toFixed(2).replace(/\.00$/, "")}%`;
 }
+
+// The question asked before a sign-off or publish, with any warnings under it; a warning never blocks.
+// `unread` is the booklet's unread page numbers, or null when they could not be fetched.
+export function releaseQuestion(question: string, action: "sign off" | "publish", unread: number[] | null): string {
+  const warnings: string[] = [];
+  if (unread === null) warnings.push(`The reading status couldn't be checked. You can still ${action}.`);
+  else if (unread.length) {
+    const pages = unread.length === 1 ? `page ${unread[0]}` : `pages ${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}`;
+    warnings.push(`The machine has not read ${pages} yet. You can still ${action}.`);
+  }
+  return [question, ...warnings].join("\n\n");
+}

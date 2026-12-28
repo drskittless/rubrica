@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type Decision, type MachineItem, type MachineReview, type PageImageRef } from "../lib/api";
 import { can, useAuth } from "../lib/auth";
-import { marks } from "../lib/format";
+import { marks, releaseQuestion } from "../lib/format";
 import Snippet from "../components/Snippet";
 import { Button, Card, Chip, ErrorBanner, Notice, inputCls } from "../components/ui";
 
@@ -16,6 +16,7 @@ export default function ReviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [polls, setPolls] = useState(0);              // a failed check is retried instead of stopping
+  const asking = useRef(false);                       // one sign-off question at a time
   const latest = useRef(0);                           // drops a reply that a later load or action overtook
   const load = useCallback(() => {
     const n = ++latest.current;
@@ -33,7 +34,11 @@ export default function ReviewPage() {
     try { setMr(await f()); } catch (e) { setError((e as Error).message); await load(); } finally { setBusy(false); }
   };
   const finalise = async () => {
-    if (!confirm("Finalise this student's evaluation? The server recalculates the total; the administrator then publishes it.")) return;
+    if (asking.current) return;
+    asking.current = true;
+    const unread = await api.booklet(id).then((b) => b.unread_pages ?? [], () => null);
+    asking.current = false;
+    if (!confirm(releaseQuestion("Finalise this student's evaluation? The server recalculates the total; the administrator then publishes it.", "sign off", unread))) return;
     setError(null);
     try { const r = await api.result(id); await api.signoff(id, r); nav(`/booklets/${id}/report`); }
     catch (e) { setError((e as Error).message); }
