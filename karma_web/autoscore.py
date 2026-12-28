@@ -41,6 +41,7 @@ from karma.contracts.scheme_adapter import from_scheme
 from karma.marking.scheme import Scheme, SchemeError
 from karma.marking.workspace import AUTO_MARK_ACTOR
 from karma.scoring import maths
+from karma.scoring.latex import try_linear
 from karma_web import processing, reading, storage
 from karma_web.config import Settings
 from karma_web.db import Booklet, Exam, MachineScore, Region, SchemeRow
@@ -367,23 +368,77 @@ _LETTER = re.compile(r"(?:^|[\s:(\[])\(?([a-dA-D])\s*[).\]](?!\w)|(?:option|opt|
                      re.I)
 
 
+_LEAD = re.compile(r"^(?:\s|=>|->|[:;,.∴⇒→•])+")      # marks written before a line, not part of the maths
+_SAYS = re.compile(r"^(?:(?:hence|so|therefore|thus|ans(?:wer)?)\b[\s,.:]*)+(?=[A-Za-z=])", re.I)
+# a unit after a number, that the checker cannot read; "2 m" stays a product
+_UNIT = re.compile(r"(?<=[\d)}])\s*(?:(?:sq|cu|cubic)\.?\s*)?(?:units?|cm|mm|km|kg)"
+                   r"\s*(?:\^\s*[{(]?[23][})]?|[²³]|(?:(?<=cm)|(?<=mm)|(?<=km))[23]|squared|cubed)?$")
+_TEXT = re.compile(r"\\(?:text|mathrm)\s*\{([^{}]*)\}")
+_TEX_MARKS = re.compile(r"\\(?:therefore|Rightarrow|Longrightarrow|implies|q?quad)(?![A-Za-z])|\\[,;:! \[\]()]|[~$]")
+_ALIKE = set("cfijklopsuvwxyz")                     # letters whose two cases look alike in handwriting
+
+
+def _plain(text: str) -> str:
+    """A line as compared by _contradiction: without lead words, marks, trailing punctuation and units, and with a
+    lone ":" read as "="."""
+    text = text.replace("：", ":").replace("＝", "=")
+    text = _LEAD.sub("", _SAYS.sub("", _LEAD.sub("", text))).rstrip(" \t.,;:")
+    text = _UNIT.sub("", text)
+    return text.replace(":", "=") if text.count(":") == 1 and "=" not in text else text
+
+
+def _written(ln: dict) -> str:
+    """_plain text of a stored line. A maths line the checker refused has no text: its cleaned LaTeX is used."""
+    if ln.get("text"):
+        return _plain(ln["text"])
+    latex = _TEX_MARKS.sub(" ", _TEXT.sub(r" \1 ", ln.get("latex") or ""))
+    text = _plain(latex)
+    return (try_linear(text) or text) if "\\" in text else text
+
+
 def _contradiction(lines: list[dict], used: dict, check: str) -> str:
-    """Another line in the area that disagrees with the evidencing one: it shares a variable with it and does not
-    evidence the checked value (a different final value, or an invalid chain). '' when consistent."""
+    """Another line in the area that disagrees with the evidence: it shares a variable with a line that evidences the
+    checked value and does not evidence it itself (a different final value, or an invalid chain). A line starting
+    with "=" continues the line before it, so it is compared unless that line is about something else. '' when
+    consistent."""
     def symbols(text):
         try:
             return {x for p in maths.parse_chain(text) for x in p.value.free_symbols}
         except Exception:
             return set()
-    mine = symbols(used["text"])
+
+    def has(name, text, flags=0):
+        return re.search(rf"(?<![A-Za-z]){name[0]}(?=_?{name[1:]}(?![A-Za-z\d]))", text, flags)
+
+    texts = [_written(ln) for ln in lines]
+    mine = symbols(used["text"]).union(*(symbols(t) for t in texts
+                                         if maths.verify_step(t, check).status is maths.Status.EVIDENCED))
     if not mine:
         return ""
-    for ln in lines:
-        if ln is used or not ln.get("text") or not (mine & symbols(ln["text"])):
+    cased = {str(x) for x in mine}
+    fold = sorted(n for n in cased if n[0].lower() in _ALIKE and n.swapcase() not in cased)
+    head: set = set()                               # what the line a continuation belongs to is about
+    for ln, text in zip(lines, texts):
+        rest = text.removeprefix("=")
+        if "=" in text:                             # "X = 9" is about x; a lone "(B)" is an option letter
+            for name in fold:
+                if not (has(name, rest) and has(name.swapcase(), rest)):
+                    rest = re.sub(rf"(?<![A-Za-z]){name[0]}(?=_?{name[1:]}(?![A-Za-z\d]))", name[0], rest,
+                                  flags=re.I)
+        about = symbols(rest)
+        if text.startswith("="):
+            about |= head
+        else:
+            left = text.partition("=")[0] if "=" in text else ""
+            if not about and re.search("[A-Za-z]", left) and not any(has(n, left, re.I) for n in cased):
+                about = {None}                      # "AB = 10" or "LHS = ..." names something else
+            head = about
+        if ln is used or not rest or (about and not mine & about) or (not about and not text.startswith("=")):
             continue
-        v = maths.verify_step(ln["text"], check, "")
+        v = maths.verify_step(rest, check, "")
         if v.status is maths.Status.NOT_EVIDENCED:
-            return f"another line in the answer area disagrees ({ln['text']}: {v.reason}): the teacher decides"
+            shown = ln.get("text") or ln.get("latex")
+            return f"another line in the answer area disagrees ({shown}: {v.reason}): the teacher decides"
     return ""
 
 

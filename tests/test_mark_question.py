@@ -28,7 +28,8 @@ class Model:
 
 
 @pytest.fixture
-def models(monkeypatch):
+def models(client, monkeypatch):  # noqa: F811
+    client.app.state.settings = replace(client.app.state.settings, maths_model="texteller")     # off in the shared settings
     held = {}
     monkeypatch.setattr(reading, "_models", held)
     return held

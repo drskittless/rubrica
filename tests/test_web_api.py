@@ -41,7 +41,7 @@ def op() -> str:
 @pytest.fixture
 def settings(tmp_path):
     return Settings(app_dir=tmp_path, database_url="", render_dpi=72, session_hours=1, max_upload_mb=20,
-                    hwr_model="", job_mode="inline", allowed_origins=("http://localhost:5173",))
+                    hwr_model="", maths_model="", job_mode="inline", allowed_origins=("http://localhost:5173",))
 
 
 @pytest.fixture

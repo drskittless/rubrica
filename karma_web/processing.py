@@ -558,7 +558,7 @@ def _covered(row: DocumentPage, boxes: list, spans=None) -> bool:
         over = [y + h / 2 for x, y, w, h in got
                 if x - tol <= cx <= x + w + tol and y - tol <= cy <= y + h + tol]
         mine = [(a, b) for a, b in spans or [] if a <= cy <= b] or [(0, 1)]   # two where answers meet
-        if not all(any(a - tol <= m <= b + tol for m in over) for a, b in mine):
+        if not all(any(a <= m <= b for m in over) for a, b in mine):   # no slack: answer_areas allows none
             return False
     return True
 
