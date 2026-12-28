@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { api, type MachineReview } from "../lib/api";
+import { api, type BookletState, type MachineReview, type Result } from "../lib/api";
 import { AuthProvider } from "../lib/auth";
 import ReviewPage from "../pages/ReviewPage";
 import Login from "../pages/Login";
@@ -68,6 +68,29 @@ describe("teacher quick review", () => {
     expect(approve).toHaveBeenCalledWith(5, [{ page_no: 1, revision: 1, view_sha: sha }]);
     await userEvent.click(screen.getByRole("button", { name: "✓ Award" }));
     expect(decide).toHaveBeenCalledWith(2, "award", undefined, sha);
+  });
+
+  it.each([
+    [[4], "\n\nThe machine has not read page 4 yet. You can still sign off."],
+    [[], ""],
+    [null, "\n\nThe reading status couldn't be checked. You can still sign off."],
+  ] as const)("asks before finalising, with any unread pages, and cancel sends nothing (%j)", async (unread, warning) => {
+    vi.spyOn(api, "machineReview").mockResolvedValue({ ...review, items: [] });
+    const check = vi.spyOn(api, "booklet");
+    if (unread) check.mockResolvedValue({ unread_pages: [...unread] } as unknown as BookletState);
+    else check.mockRejectedValue(new Error("offline"));
+    const result = { scheme_fingerprint: "f", questions: {} } as unknown as Result;
+    vi.spyOn(api, "result").mockResolvedValue(result);
+    const signoff = vi.spyOn(api, "signoff").mockResolvedValue({ receipt_token: "r", total: "0" });
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    page();
+    const button = await screen.findByRole("button", { name: /Finalise & submit/ });
+    await userEvent.click(button);
+    expect(ask).toHaveBeenCalledWith(`Finalise this student's evaluation? The server recalculates the total; the administrator then publishes it.${warning}`);
+    expect(signoff).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    await userEvent.click(button);
+    expect(signoff).toHaveBeenCalledWith(5, result);
   });
 });
 

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type Page, type Suggestion, type Workspace } from "../lib/api";
 import { DocumentPages, sourceLabel, useDocument } from "../components/Documents";
 import { can, useAuth } from "../lib/auth";
-import { marks, STATE_STYLE, stepMarks } from "../lib/format";
+import { marks, releaseQuestion, STATE_STYLE, stepMarks } from "../lib/format";
 import EvaluationPanel, { type Drafts } from "../components/EvaluationPanel";
 import PageViewer, { type DrawnBox } from "../components/PageViewer";
 import { Button, ErrorBanner } from "../components/ui";
@@ -31,6 +31,7 @@ export default function MarkingPage() {
   const referralFilter = useRef<HTMLInputElement>(null);
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const drafts = useRef<Drafts>(new Map()); // unconfirmed transcriptions by region id
+  const asking = useRef(false);  // one sign-off question at a time
   const version = useRef(0);   // bumped when a load or action starts or shows state: a poll it overtook is dropped
   const show = useCallback((w: Workspace) => { version.current++; setWs(w); }, []);
 
@@ -152,7 +153,11 @@ export default function MarkingPage() {
     act(() => api.addRegion(id, { page_no: page.page_no, revision: page.revision, view_sha: page.view_sha ?? page.sha256, ...b, question_id: q.id, option_id: drawOption, expected_revision: ws.revisions[q.id] }));
   };
   const signoff = async () => {
-    if (!confirm("Finalise and submit this evaluation? The server recalculates the total from your decisions; the administrator then publishes it.")) return;
+    if (asking.current) return;
+    asking.current = true;
+    const unread = await api.booklet(id).then((b) => b.unread_pages ?? [], () => null);
+    asking.current = false;
+    if (!confirm(releaseQuestion("Finalise and submit this evaluation? The server recalculates the total from your decisions; the administrator then publishes it.", "sign off", unread))) return;
     setError(null);
     try { await api.signoff(id, ws.result); nav(`/booklets/${id}/report`); }
     catch (e) { setError((e as Error).message); await load(); }

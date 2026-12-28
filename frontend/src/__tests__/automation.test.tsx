@@ -7,6 +7,7 @@ import { api, ApiError, type Exam, type Role, type Workspace } from "../lib/api"
 import { AuthProvider } from "../lib/auth";
 import ExamPage from "../pages/ExamPage";
 import MarkingPage from "../pages/MarkingPage";
+import ResultsPage from "../pages/ResultsPage";
 import { workspace } from "./fixtures";
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); sessionStorage.clear(); });
@@ -437,4 +438,62 @@ it("drops a drag when the page is turned before the pointer is released", async 
   pointer("pointermove", 60);
   pointer("pointerup", 60);
   expect(add).toHaveBeenCalledWith(7, expect.objectContaining({ view_sha: "e".repeat(64) }));
+});
+
+// What the question says for each answer of the reading check; null stands for a check that failed.
+const readingCases = [
+  [[3, 5], "The machine has not read pages 3 and 5 yet. You can still"],
+  [[], ""],
+  [null, "The reading status couldn't be checked. You can still"],
+] as const;
+
+function mockReading(unread: readonly number[] | null) {
+  const check = vi.spyOn(api, "booklet");
+  if (unread) check.mockResolvedValue({ ...workspace().booklet, unread_pages: [...unread] });
+  else check.mockRejectedValue(new Error("offline"));
+  return check;
+}
+
+it.each(readingCases)("warns about unread pages before sign-off without blocking it (%j)", async (unread, warning) => {
+  const w = workspace();
+  w.result.unresolved = [];
+  mockApi(w);
+  const check = mockReading(unread);
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const signoff = vi.spyOn(api, "signoff").mockResolvedValue({ receipt_token: "r", total: "0" });
+  renderRoute("teacher", "/booklets/7/mark", <MarkingPage />);
+  const button = await screen.findByRole("button", { name: /Finalise & submit/ });
+  await userEvent.click(button);
+  expect(check).toHaveBeenCalledWith(7);
+  const text = ask.mock.calls[0][0]!;
+  expect(text).toContain("Finalise and submit this evaluation?");
+  if (warning) expect(text).toContain(`${warning} sign off.`);
+  else expect(text).not.toContain("You can still");
+  expect(signoff).not.toHaveBeenCalled();
+  ask.mockReturnValue(true);
+  await userEvent.click(button);
+  expect(signoff).toHaveBeenCalledWith(7, w.result);
+});
+
+it.each(readingCases)("warns about unread pages before publishing without blocking it (%j)", async (unread, warning) => {
+  vi.spyOn(api, "exams").mockResolvedValue([{ id: 1, set_id: "X", title: "Maths", expected_pages: 2,
+    question_paper_sha: null, scheme_pdf_sha: null, scheme_text_chars: 0, auto_mark: false }]);
+  vi.spyOn(api, "results").mockResolvedValue([{ booklet_pk: 7, booklet_id: "BK0001", roll_number: "", status: "finalised",
+    total: "3/2", max_marks: "2", percentage: 75, pass_fail: null, finalised_by: "teacher", published_by: null, published_at: null }]);
+  vi.spyOn(api, "stats").mockResolvedValue({ booklets: 1, by_status: {}, open_rescans: 0, finalised: 1 });
+  const check = mockReading(unread);
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const publish = vi.spyOn(api, "publish").mockRejectedValue(new Error("stop here"));
+  renderRoute("admin", "/results/1", <ResultsPage />);
+  const button = await screen.findByRole("button", { name: "Publish" });
+  await userEvent.click(button);
+  expect(check).toHaveBeenCalledWith(7);
+  const text = ask.mock.calls[0][0]!;
+  expect(text).toContain("Publish the result of BK0001 (1½)?");
+  if (warning) expect(text).toContain(`${warning} publish.`);
+  else expect(text).not.toContain("You can still");
+  expect(publish).not.toHaveBeenCalled();
+  ask.mockReturnValue(true);
+  await userEvent.click(button);
+  expect(publish).toHaveBeenCalledWith(7);
 });

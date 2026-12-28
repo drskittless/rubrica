@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type Exam, type ExamStats, type ResultRow } from "../lib/api";
 import { can, useAuth } from "../lib/auth";
-import { marks } from "../lib/format";
+import { marks, releaseQuestion } from "../lib/format";
 import { useDemoMode } from "../lib/mode";
 import { Button, Card, Chip, ErrorBanner, Notice } from "../components/ui";
 
@@ -26,6 +26,14 @@ export default function ResultsPage() {
   }, [eid]);
   useEffect(load, [load]);
   const run = async (f: () => Promise<unknown>) => { setError(null); try { await f(); load(); } catch (e) { setError((e as Error).message); } };
+  const asking = useRef(false);                       // one publish question at a time
+  const publish = async (r: ResultRow) => {
+    if (asking.current) return;
+    asking.current = true;
+    const unread = await api.booklet(r.booklet_pk).then((b) => b.unread_pages ?? [], () => null);
+    asking.current = false;
+    if (confirm(releaseQuestion(`Publish the result of ${r.booklet_id} (${marks(r.total ?? "")})?`, "publish", unread))) run(() => api.publish(r.booklet_pk));
+  };
   const publisher = can(user, "publish_results");
   const finalised = rows.filter((r) => r.status === "finalised");
 
@@ -66,7 +74,7 @@ export default function ResultsPage() {
                   <td className="no-print space-x-1 text-right">
                     {(r.status === "finalised" || r.status === "published") && <Link to={`/booklets/${r.booklet_pk}/report`}><Button tone="ghost">Marksheet</Button></Link>}
                     {publisher && r.status === "finalised" && <>
-                      <Button tone="success" onClick={() => { if (confirm(`Publish the result of ${r.booklet_id} (${marks(r.total ?? "")})?`)) run(() => api.publish(r.booklet_pk)); }}>Publish</Button>
+                      <Button tone="success" onClick={() => publish(r)}>Publish</Button>
                       <Button tone="secondary" onClick={() => { const why = prompt("Why is it going back to the teacher?"); if (why && why.trim().length >= 3) run(() => api.returnToTeacher(r.booklet_pk, why)); }}>Return to teacher</Button>
                     </>}
                   </td>

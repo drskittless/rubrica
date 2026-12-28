@@ -76,7 +76,7 @@ export interface Discrepancy { kind: string; page_no: number | null; detail: str
 export interface BookletState {
   id: number; booklet_id: string; exam_id: number; set_id: string; expected_pages: number; pages: Page[];
   confirmed_blanks: number[]; discrepancies: Discrepancy[]; released: boolean; marking_started: boolean;
-  scheme: SchemeRow | null; document?: Doc | null; demo?: boolean;
+  scheme: SchemeRow | null; document?: Doc | null; demo?: boolean; unread_pages?: number[];
   roll_number?: string; submitted_by?: string; rescan_requests?: RescanRequest[];
 }
 export interface BookletSummary {

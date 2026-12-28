@@ -201,6 +201,7 @@ def _booklet_state(s: Session, st: BookletState) -> dict:
             "pages": [{"page_no": p.page_no, "revision": p.revision, "sha256": p.image_ref.removeprefix("file:"),
                        "blank_suspected": p.blank_suspected, "reason": p.reason, "current": p.key in current,
                        "booklet_id": p.booklet_id, **view(p)} for p in cap.history],
+            "unread_pages": processing.unread_pages(s, s.info["settings"], st),
             "confirmed_blanks": sorted(cap.confirmed_blanks), "discrepancies": [_disc(d) for d in cap.check()],
             "released": cap.released, "marking_started": st.ws is not None,
             "scheme": _scheme_row(st.scheme_row) if st.scheme_row else None}

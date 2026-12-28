@@ -1000,3 +1000,46 @@ def test_sqlite_connections_wait_30_seconds_for_a_writer(settings):
             assert c.exec_driver_sql("PRAGMA busy_timeout").scalar() == 30_000
     finally:
         engine.dispose()
+
+
+def test_unread_pages_are_listed_and_block_nothing(client, H, settings):
+    e, b = ready_booklet(client, H)                        # page 3 is a confirmed blank; reading is off
+    assert client.put(f"/api/exams/{e['id']}", json={"subject": "Science"}, headers=H["admin"]).is_success
+    sessions = make_sessionmaker(make_engine(settings.db_url))
+
+    def unread(**over):
+        client.app.state.settings = replace(settings, **{"hwr_model": "stub", "maths_model": "stub", **over})
+        r = client.get(f"/api/booklets/{b['id']}", headers=H["scanner"])
+        assert r.status_code == 200, r.text
+        return r.json()["unread_pages"]
+
+    def store(page_no, **values):
+        with sessions() as s:
+            row = s.query(DocumentPage).filter_by(page_no=page_no, image_sha=b["pages"][page_no - 1]["sha256"]).one()
+            for k, v in values.items():
+                setattr(row, k, v)
+            s.commit()
+
+    assert unread() == [1, 2, 4]                           # stored without a reading; the blank is never listed
+    assert unread(hwr_model="") == unread(job_mode="off") == []
+    store(1, text_source="model:stub", text="")            # read, and nothing found: read
+    store(2, text_source="pdf_text", maths_lines=None)
+    assert unread() == [4]
+    with sessions() as s:                                  # a failed page has no row
+        s.delete(s.query(DocumentPage).filter_by(page_no=4, image_sha=b["pages"][3]["sha256"]).one())
+        s.commit()
+    assert unread() == [4]
+
+    assert client.put(f"/api/exams/{e['id']}", json={"subject": "Mathematics"}, headers=H["admin"]).is_success
+    for lines, attempts, lost, listed in ((None, 0, False, [1, 4]), (None, processing.MATHS_MAX_ATTEMPTS, False, [1, 4]),
+                                          ([], 0, True, [1, 4]), ([], 0, False, [4])):
+        store(1, maths_lines=lines, maths_attempts=attempts, maths_incomplete=lost)
+        assert unread() == listed
+    store(1, maths_lines=None)
+    assert unread(maths_model="") == [4]
+    assert unread() == [1, 4]
+
+    assert client.get(f"/api/booklets/{b['id']}/workspace", headers=H["teacher"]).json()["booklet"]["unread_pages"] == [1, 4]
+    mark_all(client, H, b["id"])
+    assert signoff(client, H, b["id"]).status_code == 200
+    assert client.post(f"/api/booklets/{b['id']}/publish", headers=H["admin"]).status_code == 200
