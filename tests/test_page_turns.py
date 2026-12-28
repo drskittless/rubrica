@@ -8,9 +8,9 @@ import pytest
 from sqlalchemy import null
 
 from karma_web import demo, jobs, processing, reading
-from karma_web.db import Document, DocumentPage, MachineScore
+from karma_web.db import Document, DocumentPage, MachineScore, Region
 from karma_ml.hwr.recognizers import Reading
-from tests.test_autoscore import _maths_booklet, _rescore
+from tests.test_autoscore import _marks, _maths_booklet, _rescore, _scored_booklet, _turn
 from tests.test_web_api import H, client, settings  # noqa: F401
 
 
@@ -326,3 +326,56 @@ def test_a_line_where_two_answers_meet_is_not_read_again(booklet):
     b.maths_pass()
     b.maths_pass()
     assert len(b.read) == 1 and not b.page(1).maths_incomplete
+
+
+def test_a_last_page_turned_before_scoring_keeps_no_old_box(client, H, monkeypatch):
+    """No maths reader (#54): the worker still holds the last page's row from saving its text. The page is turned
+    before scoring, and the draft is accepted before the queued rerun."""
+    bid, _ = _scored_booklet(client, H, monkeypatch)
+    queue, sessions = client.app.state.jobs, client.app.state.sessions
+    queue.mode = "off"                                   # the turn only queues: the test runs the rerun
+    with sessions() as s:                                # read the booklet again from the start
+        d = s.query(Document).filter_by(booklet_pk=bid).one()
+        last = d.pages
+        s.query(DocumentPage).filter_by(document_id=d.id).delete()
+        s.query(MachineScore).delete()
+        jobs.enqueue(s, d)
+        s.commit()
+    calls = []
+
+    class Text:                                          # the answer is on the last page, number on the left
+        name = "stub"
+
+        def read(self, img):
+            calls.append(1)                              # one call for each angle of each page, in order
+            answer = (len(calls) - 1) // len(processing.ANGLES) + 1 == last
+            texts = ["22) linear equations", "x = 2", "y = 7"] if answer else ["filler"] * 3
+            h = img.shape[0]
+            return [Reading(t, 0.95, (10, int(h * y), 300, int(h * (y + 0.03)))) for t, y in zip(texts, (0.5, 0.6, 0.7))]
+
+    monkeypatch.setattr(processing, "_model", lambda _: (Text(), ""))
+    real, turned = processing.auto_score, []
+
+    def turn_first(*args, **kwargs):
+        if not turned:
+            turned.append(_turn(client, H, bid, last).status_code)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(processing, "auto_score", turn_first)
+
+    def draft():
+        items = client.get(f"/api/booklets/{bid}/machine-review", headers=H["teacher"]).json()["items"]
+        return next(i for i in items if (i["question_id"], i["step_id"]) == ("Q22", "S1"))
+
+    assert queue.run_one() is True and turned == [200]
+    shown = draft()
+    r = client.post(f"/api/machine-scores/{shown['id']}/decide", headers=H["teacher"],
+                    json={"decision": "award", "view_sha": shown["view_sha"]})
+    assert r.status_code == 422, r.text                  # turned upside down, the answer is not found
+    with sessions() as s:
+        assert s.query(Region).count() == 0
+    assert _marks(client, H, bid) == []
+
+    assert queue.run_one() is True                       # the rerun the turn queued
+    assert draft()["box"] is None and draft()["needs_teacher"]
+    assert queue.run_one() is False

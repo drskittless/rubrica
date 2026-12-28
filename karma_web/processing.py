@@ -87,11 +87,13 @@ def being_read(s: Session, booklet_pk: int) -> bool:
 
 
 def page_views(s: Session, booklet_pk: int) -> dict[tuple[int, int], DocumentPage]:
+    """(page, revision) -> the stored page as it is now: sessions keep rows after a commit, and another request or
+    the document worker may have turned the page since (pending changes are flushed first, not overwritten)."""
     d = booklet_document(s, booklet_pk)
     if d is None:
         return {}
-    return {(p.page_no, p.revision): p
-            for p in s.scalars(select(DocumentPage).where(DocumentPage.document_id == d.id)).all()}
+    q = select(DocumentPage).where(DocumentPage.document_id == d.id).execution_options(populate_existing=True)
+    return {(p.page_no, p.revision): p for p in s.scalars(q).all()}
 
 
 # ---------------------------------------------------------------------------------------------------------------
