@@ -166,17 +166,24 @@ def load(session: Session, booklet: Booklet) -> BookletState:
     return st
 
 
-def refuse_referred(st: BookletState, qid: str, drafted_option: str | None = None) -> None:
+def refuse_referred(st: BookletState, qid: str, drafted_option: str | None = None, *,
+                    cleared_auto_marks: bool = False) -> None:
     """Raise if `qid` is referred: by a person or a rule, or because both OR options are attempted and nobody has ruled.
-    `drafted_option` is the option whose accepted machine draft has just made the second attempt."""
+    While a machine draft's region is being saved, `drafted_option` says its attempt has just been recorded and
+    `cleared_auto_marks` that the automatic marks have just been cleared: the caller rolls both back."""
     result = compute(st.scheme, st.ws).questions.get(qid)        # an unknown ID is left for the core to report
     if result is None or result.state is not QuestionState.REFERRED:
         return
+    if cleared_auto_marks:      # the referral is rolled back with the rest, so there is none to resolve yet
+        raise MarkingRefused(f"{qid}: saving a decision on this draft would clear the automatic marks and refer the "
+                             "question, so nothing was saved. Draw the answer region by hand, resolve the referral that "
+                             "creates, then mark the question")
     if qid in st.ws.referred:
         raise MarkingRefused(f"{qid} is referred: resolve the referral before marking it")
     if drafted_option:
-        raise MarkingRefused(f"{qid}: accepting this draft would attempt both OR options, so nothing was saved. Draw "
-                             f"the answer region for option {drafted_option} by hand, then rule which option is marked")
+        raise MarkingRefused(f"{qid}: a decision on this draft would attempt both OR options, so nothing was saved. If "
+                             f"the student attempted option {drafted_option}, draw its answer region by hand, then rule "
+                             "which option is marked")
     raise MarkingRefused(f"{qid}: both OR options are attempted: rule which option is marked first")
 
 

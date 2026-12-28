@@ -58,6 +58,8 @@ def create_region(s, st, u, page_no, revision, box, qid, oid, op_id, expected_re
         if drafted:
             refuse_referred(st, qid, drafted_option=oid)        # this attempt was the second: roll it back
         invalidate_auto_marks(s, st, qid, commit=False)
+        if drafted:
+            refuse_referred(load(s, st.booklet), qid, cleared_auto_marks=True)
         queued_revision = load(s, st.booklet).ws.revision(qid)    # a later teacher action drops the queued answer
         with audited(s) as log:
             r = Region(booklet_id=st.booklet.id, page_no=page_no, revision=revision, x=x, y=y, w=w, h=h,

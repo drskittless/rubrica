@@ -1,17 +1,22 @@
 """Issue #55: the server refuses step decisions on a referred question, and saves nothing when it does."""
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import func, select
 
-from karma_web import processing, state
+from karma.marking.workspace import AUTO_MARK_ACTOR
+from karma_web import autoscore, demo, processing, state
 from karma_web.db import AuditRow, MachineScore, Operation, Region, make_engine, make_sessionmaker
+from tests.test_auto_mark import FakeMarkingService, _result, _toggle
 from tests.test_autoscore import _exam_with_checkable_q22, _Stub
 from tests.test_web_api import H, client, op, ready_booklet, region, settings, step, upload_booklet, ws  # noqa: F401
 
 REFERRED = "{} is referred: resolve the referral before marking it"
 BOTH = "Q21: both OR options are attempted: rule which option is marked first"
-SECOND = ("Q21: accepting this draft would attempt both OR options, so nothing was saved. Draw the answer region for "
-          "option B by hand, then rule which option is marked")
+SECOND = ("Q21: a decision on this draft would attempt both OR options, so nothing was saved. If the student attempted "
+          "option B, draw its answer region by hand, then rule which option is marked")
+CLEARS = ("Q22: saving a decision on this draft would clear the automatic marks and refer the question, so nothing was "
+          "saved. Draw the answer region by hand, resolve the referral that creates, then mark the question")
 
 
 def _saved(settings):
@@ -117,6 +122,7 @@ def test_accepting_the_second_or_option_saves_nothing_and_the_hand_drawn_route_w
     assert _decide(client, H, a).status_code == 200
     before = _saved(settings)
     _refused(_decide(client, H, b), SECOND, settings, before)
+    assert client.get("/api/audit", headers=H["admin"]).json()["verified"]
     assert ws(client, H, bid)["result"]["questions"]["Q21"]["state"] != "referred"
 
     assert region(client, H, bid, "Q21", "B", page=2).status_code == 200        # by hand, then the ruling
@@ -150,3 +156,51 @@ def test_approve_confident_skips_referred_questions_and_marks_the_others(client,
     w = ws(client, H, bid)
     assert [(m["question_id"], m["option_id"]) for m in w["marks"]] == [("Q21", "A")]
     assert [(g["question_id"], g["option_id"]) for g in w["regions"]] == [("Q21", "A")]
+
+
+@pytest.mark.parametrize("route", ["decide", "approve-confident"])
+def test_a_draft_that_would_clear_automatic_marks_saves_nothing(client, H, settings, monkeypatch, route):
+    stub = _Stub()
+    monkeypatch.setattr(processing, "_model", lambda st: (stub, ""))
+    monkeypatch.setattr(autoscore, "marking_service", FakeMarkingService({"Q22": _result()}))
+    e = _exam_with_checkable_q22(client, H)
+    assert _toggle(client, H, e, True).status_code == 200
+    client.post(f"/api/exams/{e['id']}/ai", json={"enabled": True, "authorisation_ref": "BOARD-AUTH-1", "confirm": True},
+                headers=H["admin"])
+    bid = upload_booklet(client, H, e["id"])["id"]
+    base = f"/api/booklets/{bid}"
+    client.post(f"{base}/pages/3/blank", headers=H["scanner"])
+    assert client.post(f"{base}/release", headers=H["scanner"]).status_code == 200
+    assert client.post(f"{base}/start-marking", headers=H["teacher"]).status_code == 200
+    assert region(client, H, bid, "Q22", "A", page=1).status_code == 200
+    assert {m["examiner"] for m in ws(client, H, bid)["marks"]} == {AUTO_MARK_ACTOR}
+
+    # page 1 is withdrawn and scanned again: the automatic marks stay, resting on a page that is no longer current
+    assert client.post(f"{base}/pages/1/withdraw", json={"revision": 1, "reason": "wrong image"},
+                       headers=H["scanner"]).status_code == 200
+    stub.order.clear()                                           # the stub now reads the new page 1
+    r = client.post(f"{base}/pages/1/rescan", data={"reason": "fresh scan"}, headers=H["scanner"],
+                    files={"file": ("p1.pdf", demo.booklet_pdf("BK0001", pages=1, seed=7))})
+    assert r.status_code == 200, r.text
+    assert client.post(f"{base}/release", headers=H["scanner"]).status_code == 200
+    items = client.post(f"{base}/auto-score", headers=H["teacher"]).json()["items"]
+    draft = next(i for i in items if (i["question_id"], i["step_id"]) == ("Q22", "S1"))
+    assert draft["revision"] == 2 and not draft["needs_teacher"]
+
+    before, marks = _saved(settings), ws(client, H, bid)["marks"]
+    if route == "decide":
+        _refused(_decide(client, H, draft), CLEARS, settings, before)
+    else:
+        assert client.post(f"{base}/approve-confident", headers=H["teacher"]).status_code == 200
+        assert _saved(settings) == before
+    w = ws(client, H, bid)
+    assert w["marks"] == marks and w["referred"] == {}
+    assert client.get("/api/audit", headers=H["admin"]).json()["verified"]
+
+    r = client.post(f"{base}/regions", headers=H["teacher"], json={           # the way out the message gives
+        "op_id": op(), "expected_revision": w["revisions"]["Q22"], "page_no": 1, "revision": 2,
+        "x": 0.05, "y": 0.05, "w": 0.9, "h": 0.4, "question_id": "Q22", "option_id": "A"})
+    assert r.status_code == 200 and "Q22" in r.json()["referred"], r.text
+    _post(client, H, bid, "Q22", "resolve", note="checked")
+    assert _decide(client, H, draft).status_code == 200
+    assert [(m["step_id"], m["examiner"]) for m in ws(client, H, bid)["marks"]] == [("S1", "teacher")]
