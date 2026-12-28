@@ -326,3 +326,15 @@ def test_a_line_where_two_answers_meet_is_not_read_again(booklet):
     b.maths_pass()
     b.maths_pass()
     assert len(b.read) == 1 and not b.page(1).maths_incomplete
+
+
+def test_a_line_merged_to_just_below_its_answer_goes_to_the_teacher(booklet):
+    """"x = 9" is centred just inside Q22, but the maths line it shares with a taller piece is centred just below the
+    end of Q22 (0.595), so it is not one of Q22's lines and must not count as read (#59)."""
+    piece = {"text": "piece", "confidence": 0.999, "box": [0.65, 0.58, 0.2, 0.036]}
+    b = booklet({1: [*Q22, _line("x = 9", 0.582), piece, _line("21. a", 0.60, 0.02)]})
+    b.lines[0.598] = "x = 9"                             # the merged box
+    b.maths_pass()
+    _rescore(b.sessions, b.id)
+    assert b.q22()["S1"] == ("none", True)
+    assert (b.page(1).maths_lines, b.page(1).maths_incomplete) == (None, True)
