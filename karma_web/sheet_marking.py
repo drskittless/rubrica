@@ -369,14 +369,14 @@ def check_final(q: dict, rows: list[dict], reread) -> dict | None:
         return out | {"final_ok": None, "reason": "The final answer fits more than one choice of the scheme: the teacher marks."}
     if len(finals) > 1 and same is False:   # it may be the choice whose final answer is not known
         out |= {"final_ok": None}
-        return out | {"reason": f"KARMA read the final answer as {said}, which fits no choice it can check: the teacher marks."}
+        return out | {"reason": f"Rubrica read the final answer as {said}, which fits no choice it can check: the teacher marks."}
     if same is False:
-        return out | {"reason": f"KARMA read the final answer as {said}, but the scheme says {text}. The teacher checks it and the working."}
+        return out | {"reason": f"Rubrica read the final answer as {said}, but the scheme says {text}. The teacher checks it and the working."}
     if said:
         return out | {"reason": f"The final answer could not be read clearly ({said}): the teacher marks."}
     if len(finals) > 1:
-        return out | {"reason": "The final answer fits no choice KARMA can check (the other one may be a proof or have no plain value): the teacher marks."}
-    return out | {"reason": "No final answer KARMA can compare was found: the teacher marks."}
+        return out | {"reason": "The final answer fits no choice Rubrica can check (the other one may be a proof or have no plain value): the teacher marks."}
+    return out | {"reason": "No final answer Rubrica can compare was found: the teacher marks."}
 
 
 class _Lines:
