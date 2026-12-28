@@ -25,7 +25,7 @@ from karma_web.deps import _404, booklet_or_404, Cfg, current_user, DB, get_cfg,
 from karma_web.marking_service import QuestionService
 from karma_web.reading import ReadingUnavailable
 from karma_web.schemas import ApproveIn, MachineDecideIn, LineReadOut, MarkQuestionIn, MarkQuestionOut, MarkQuestionStepOut
-from karma_web.state import WRITE_LOCK, audited, begin_write, execute, load
+from karma_web.state import MarkingRefused, WRITE_LOCK, audited, begin_write, execute, load
 from karma_web.workspace_ops import _evidence_for, create_region
 
 router = APIRouter()
@@ -397,6 +397,9 @@ def approve_confident(bid: int, u: Me, s: DB, body: ApproveIn | None = None):
             raise HTTPException(409, "a page was turned or the drafts changed since your screen loaded: "
                                      "reload and check again")
     for r in seen:
-        _teacher_decides(s, u, b, r, r.suggestion,          # a row that changed meanwhile is left for the teacher
-                         f"teacher accepted machine suggestion (confidence {r.confidence:.0%})")
+        try:
+            _teacher_decides(s, u, b, r, r.suggestion,      # a row that changed meanwhile is left for the teacher
+                             f"teacher accepted machine suggestion (confidence {r.confidence:.0%})")
+        except MarkingRefused:                              # a referred question: its drafts stay open
+            continue
     return machine_review(bid, u, s)
