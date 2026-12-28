@@ -7,7 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import null, select
 
-from karma_web import demo, jobs, processing, reading
+from karma.scoring import maths
+from karma_web import autoscore, demo, jobs, processing, reading
 from karma_web.api import create_app
 from karma_web.db import Document, DocumentJob, DocumentPage, MachineScore, Operation, Region, make_engine, make_sessionmaker
 from karma_web.routers import machine
@@ -676,3 +677,43 @@ def test_a_page_the_document_worker_leaves_partly_read_goes_to_the_teacher(clien
         got = {m.step_id: m for m in s.query(MachineScore).filter_by(booklet_id=b["id"], question_id="Q22")}
         assert got["S1"].needs_teacher and got["S2"].needs_teacher
         assert got["S1"].suggestion == "none" and "could not be read" in got["S1"].reason
+
+
+# Other ways a second value gets written (#59): each must send the checked step to the teacher.
+OTHER_VALUE = ["X = 9", "x = 9.", ": x = 9", "x : 9", "= 9", "∴ x = 9", "=> x = 9", "x = 9,"]
+
+
+@pytest.mark.parametrize("other", OTHER_VALUE)
+@pytest.mark.parametrize("path", ["ppocr", "maths"])
+def test_a_second_value_in_another_form_goes_to_the_teacher(client, H, settings, monkeypatch, path, other):
+    b, sessions, pk = _maths_booklet(client, H, settings, monkeypatch)
+    with sessions() as s:
+        page = s.query(DocumentPage).filter_by(document_id=pk, page_no=1).one()
+        lines = [_line("x = 2", 0.60), _line(other, 0.70)]
+        page.lines = [_line("22) linear equations", 0.50), *lines]
+        page.maths_lines = [{**ln, "model": "stub-maths"} for ln in lines] if path == "maths" else null()
+        s.commit()
+    got = _rescore(sessions, b["id"])["S1"]
+    assert got[:2] == ("none", True) and "disagrees" in got[2], got
+
+
+def _clash(*texts, check="2"):
+    """_contradiction for these lines in reading order; the first one that evidences `check` is the one used."""
+    lines = [{"text": t} for t in texts]
+    used = next(ln for ln in lines if maths.verify_step(ln["text"], check).status is maths.Status.EVIDENCED)
+    return autoscore._contradiction(lines, used, check)
+
+
+@pytest.mark.parametrize("texts, check", [
+    (["x = 2", "X = 2."], "2"), (["x = 2", "= 2"], "2"), (["x = 2", "x : 2", ": x = 2"], "2"),
+    (["x = 18/2", "= 9"], "9"), (["x = 18/2", "= 27/3", "= 9."], "9"),
+    (["x = 2", "y = 3 + 4", "= 7"], "2"),                # the continuation belongs to y, not to x
+    (["x = 2", "(B)"], "2")])
+def test_agreeing_lines_are_still_consistent(texts, check):
+    assert _clash(*texts, check=check) == ""
+
+
+@pytest.mark.parametrize("texts", [["x = 2", "= 9"], ["x = 2", "x = 18/2", "= 9"], ["X = 2", "x = 9"],
+                                   ["x = 2", "22) equations", "= 9"]])
+def test_disagreeing_continuations_and_case_are_seen(texts):
+    assert "disagrees" in _clash(*texts)

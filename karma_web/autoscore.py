@@ -367,9 +367,19 @@ _LETTER = re.compile(r"(?:^|[\s:(\[])\(?([a-dA-D])\s*[).\]](?!\w)|(?:option|opt|
                      re.I)
 
 
+_LEAD = re.compile(r"^(?:\s|=>|->|[:;,.∴⇒→•])+")      # marks written before a line, not part of the maths
+
+
+def _plain(text: str) -> str:
+    """A line as compared by _contradiction: no leading marks or trailing punctuation, and ':' read as '='."""
+    return _LEAD.sub("", text).rstrip(" \t.,;:").replace(":", "=")
+
+
 def _contradiction(lines: list[dict], used: dict, check: str) -> str:
-    """Another line in the area that disagrees with the evidencing one: it shares a variable with it and does not
-    evidence the checked value (a different final value, or an invalid chain). '' when consistent."""
+    """Another line in the area that disagrees with the evidencing one: it shares a variable with it (in either
+    letter case) and does not evidence the checked value (a different final value, or an invalid chain). A line
+    starting with "=" continues the line before it, so it is compared unless that line is about other variables only.
+    '' when consistent."""
     def symbols(text):
         try:
             return {x for p in maths.parse_chain(text) for x in p.value.free_symbols}
@@ -378,10 +388,22 @@ def _contradiction(lines: list[dict], used: dict, check: str) -> str:
     mine = symbols(used["text"])
     if not mine:
         return ""
+    names = {str(x).lower(): str(x)[0] for x in mine}
+    head: set = set()                               # variables of the line a continuation belongs to
     for ln in lines:
-        if ln is used or not ln.get("text") or not (mine & symbols(ln["text"])):
+        text = _plain(ln.get("text") or "")
+        rest = text.removeprefix("=")
+        if "=" in text:                             # "X = 9" is about x; a lone "(B)" is an option letter
+            for name, letter in names.items():
+                rest = re.sub(rf"(?<![A-Za-z]){name[0]}(?=_?{name[1:]}(?![A-Za-z\d]))", letter, rest, flags=re.I)
+        about = symbols(rest)
+        if text.startswith("="):
+            about |= head
+        else:
+            head = about
+        if ln is used or not rest or (about and not mine & about) or (not about and not text.startswith("=")):
             continue
-        v = maths.verify_step(ln["text"], check, "")
+        v = maths.verify_step(rest, check, "")
         if v.status is maths.Status.NOT_EVIDENCED:
             return f"another line in the answer area disagrees ({ln['text']}: {v.reason}): the teacher decides"
     return ""
