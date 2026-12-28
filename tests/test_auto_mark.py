@@ -312,6 +312,10 @@ def test_referred_question_keeps_evidence_for_active_ai_steps(client, H, monkeyp
     w = ws(client, H, bid)
     assert w["result"]["questions"]["Q22"]["option_id"] is None
     assert w["automation"]["questions"] == marked["automation"]["questions"]
+    assert step(client, H, bid, "Q22", "A", "S2", "no_award").status_code == 409   # not while it is referred
+    resolved = client.post(f"/api/booklets/{bid}/questions/Q22/resolve", headers=H["teacher"], json={
+        "op_id": "resolve-synthetic", "expected_revision": w["revisions"]["Q22"], "note": "Checked"})
+    assert resolved.status_code == 200, resolved.text
     overridden = step(client, H, bid, "Q22", "A", "S2", "no_award")
     assert overridden.status_code == 200, overridden.text
     assert [s["step_id"] for s in overridden.json()["automation"]["questions"]["Q22"]["steps"]] == ["S1"]

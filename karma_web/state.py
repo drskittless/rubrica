@@ -20,14 +20,19 @@ from sqlalchemy.orm import Session
 
 from karma.audit import AuditEntry, AuditLog
 from karma.capture.reconcile import BookletCapture
-from karma.domain import Manifest, PageRevision
+from karma.domain import Manifest, PageRevision, QuestionState
 from karma.marking.scheme import Scheme
-from karma.marking.workspace import AUTO_MARK_ACTOR, Decision, Workspace
+from karma.marking.totals import compute
+from karma.marking.workspace import AUTO_MARK_ACTOR, Conflict, Decision, Workspace
 from karma_web import schemes_io
 from karma_web.db import AuditRow, Booklet, Exam, Operation, SchemeRow
 
 class ExamClosed(Exception):
     pass
+
+
+class MarkingRefused(Conflict):
+    """A new step decision on a referred question (409). Checked for new commands only, never on replay."""
 
 
 # Serialize local writers; SQLite also serializes the API and worker processes.
@@ -161,6 +166,20 @@ def load(session: Session, booklet: Booklet) -> BookletState:
     return st
 
 
+def refuse_referred(st: BookletState, qid: str, drafted_option: str | None = None) -> None:
+    """Raise if `qid` is referred: by a person or a rule, or because both OR options are attempted and nobody has ruled.
+    `drafted_option` is the option whose accepted machine draft has just made the second attempt."""
+    result = compute(st.scheme, st.ws).questions.get(qid)        # an unknown ID is left for the core to report
+    if result is None or result.state is not QuestionState.REFERRED:
+        return
+    if qid in st.ws.referred:
+        raise MarkingRefused(f"{qid} is referred: resolve the referral before marking it")
+    if drafted_option:
+        raise MarkingRefused(f"{qid}: accepting this draft would attempt both OR options, so nothing was saved. Draw "
+                             f"the answer region for option {drafted_option} by hand, then rule which option is marked")
+    raise MarkingRefused(f"{qid}: both OR options are attempted: rule which option is marked first")
+
+
 def execute(session: Session, booklet: Booklet, kind: str, args: dict, actor: str,
             *, service_ms: float | None = None, commit: bool = True) -> tuple[BookletState, Any]:
     """Apply one command and commit. On success the command is stored; audit entries (including 'blocked'
@@ -174,6 +193,8 @@ def execute(session: Session, booklet: Booklet, kind: str, args: dict, actor: st
             raise ExamClosed(f"exam {st.exam.set_id} is closed: an administrator must reopen it first")
         repeat = kind.startswith("ws_") and st.ws is not None and st.ws.acknowledged(args.get("op_id", ""))
         try:
+            if kind == "ws_step" and not repeat and st.ws is not None:    # here: same lock and transaction as the save
+                refuse_referred(st, args["question_id"])
             result = st.apply(kind, args, actor, service_ms=service_ms)
         except Exception:
             if commit:          # else the caller rolls back, dropping its earlier flushed writes too

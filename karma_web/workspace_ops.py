@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from karma.marking.workspace import AUTO_MARK_ACTOR
 from karma_web import processing
 from karma_web.db import Region, RegionSuggestion
-from karma_web.state import BookletState, WRITE_LOCK, audited, begin_write, execute, load
+from karma_web.state import BookletState, WRITE_LOCK, audited, begin_write, execute, load, refuse_referred
 
 
 @contextmanager
@@ -48,10 +48,15 @@ def create_region(s, st, u, page_no, revision, box, qid, oid, op_id, expected_re
         shown = processing.shown_sha(page, processing.page_views(s, st.booklet.id).get((page_no, revision)))
         if view_sha is not None and view_sha != shown:
             raise HTTPException(409, "this page was turned since your screen loaded: check it and draw the region again")
+        drafted = action == "region_from_machine_location"      # drawn only to hold the step decision that follows
+        if drafted:
+            refuse_referred(st, qid)
         st, _ = execute(s, st.booklet, "ws_attempt", {
             "op_id": op_id, "question_id": qid, "option_id": oid,
             "evidence": [[st.booklet.booklet_id, page_no, revision]],
             "expected_revision": expected_revision}, u.username, commit=False)
+        if drafted:
+            refuse_referred(st, qid, drafted_option=oid)        # this attempt was the second: roll it back
         invalidate_auto_marks(s, st, qid, commit=False)
         queued_revision = load(s, st.booklet).ws.revision(qid)    # a later teacher action drops the queued answer
         with audited(s) as log:
