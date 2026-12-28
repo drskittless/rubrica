@@ -370,33 +370,29 @@ _LETTER = re.compile(r"(?:^|[\s:(\[])\(?([a-dA-D])\s*[).\]](?!\w)|(?:option|opt|
 
 _LEAD = re.compile(r"^(?:\s|=>|->|[:;,.∴⇒→•])+")      # marks written before a line, not part of the maths
 _SAYS = re.compile(r"^(?:(?:hence|so|therefore|thus|ans(?:wer)?)\b[\s,.:]*)+(?=[A-Za-z=])", re.I)
-# a unit after a number; the maths reader's linear text writes "cm" as "c*m"
-_UNIT = re.compile(r"(?<=[\d)}])\s*(?:(?:s\*?q|c\*?u|cubic)\.?\s*)?(?P<unit>units?|c\*?m|m\*?m|k\*?m|k\*?g|m|g)"
+# a unit after a number, that the checker cannot read; "2 m" stays a product
+_UNIT = re.compile(r"(?<=[\d)}])\s*(?:(?:sq|cu|cubic)\.?\s*)?(?:units?|cm|mm|km|kg)"
                    r"\s*(?:\^\s*[{(]?[23][})]?|[²³]|(?:(?<=cm)|(?<=mm)|(?<=km))[23]|squared|cubed)?$")
 _TEXT = re.compile(r"\\(?:text|mathrm)\s*\{([^{}]*)\}")
 _TEX_MARKS = re.compile(r"\\(?:therefore|Rightarrow|Longrightarrow|implies|q?quad)(?![A-Za-z])|\\[,;:! \[\]()]|[~$]")
 _ALIKE = set("cfijklopsuvwxyz")                     # letters whose two cases look alike in handwriting
 
 
-def _plain(text: str, variables: set[str]) -> str:
+def _plain(text: str) -> str:
     """A line as compared by _contradiction: without lead words, marks, trailing punctuation and units, and with a
-    lone ":" read as "=". "m", "g" or "c*m" stays when one of its letters is a variable of this answer."""
+    lone ":" read as "="."""
     text = text.replace("：", ":").replace("＝", "=")
     text = _LEAD.sub("", _SAYS.sub("", _LEAD.sub("", text))).rstrip(" \t.,;:")
-    unit = _UNIT.search(text)
-    if unit:
-        name = unit["unit"]
-        if not ((len(name) == 1 or "*" in name) and variables & set(name)):
-            text = text[:unit.start()]
+    text = _UNIT.sub("", text)
     return text.replace(":", "=") if text.count(":") == 1 and "=" not in text else text
 
 
-def _written(ln: dict, variables: set[str]) -> str:
+def _written(ln: dict) -> str:
     """_plain text of a stored line. A maths line the checker refused has no text: its cleaned LaTeX is used."""
     if ln.get("text"):
-        return _plain(ln["text"], variables)
+        return _plain(ln["text"])
     latex = _TEX_MARKS.sub(" ", _TEXT.sub(r" \1 ", ln.get("latex") or ""))
-    text = _plain(latex, variables)
+    text = _plain(latex)
     return (try_linear(text) or text) if "\\" in text else text
 
 
@@ -414,10 +410,7 @@ def _contradiction(lines: list[dict], used: dict, check: str) -> str:
     def has(name, text, flags=0):
         return re.search(rf"(?<![A-Za-z]){name[0]}(?=_?{name[1:]}(?![A-Za-z\d]))", text, flags)
 
-    # the variables in use once every unit is taken off, so that "m = 3" keeps "2m" a product
-    variables = {str(x)[0] for text in [check, *(_written(ln, set()).removeprefix("=") for ln in lines)]
-                 for x in symbols(text)}
-    texts = [_written(ln, variables) for ln in lines]
+    texts = [_written(ln) for ln in lines]
     mine = symbols(used["text"]).union(*(symbols(t) for t in texts
                                          if maths.verify_step(t, check).status is maths.Status.EVIDENCED))
     if not mine:

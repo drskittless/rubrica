@@ -740,13 +740,15 @@ BESIDE_X_IS_2 = {
     "refer": ["X = 9", "x = 9.", "x = 9,", ": x = 9", "x : 9", "= 9", "∴ x = 9", "=> x = 9", "Hence x = 9",
               "So x = 9", "Therefore, x = 9", "thus x = 9", "Ans: x = 9", "x = 9 cm", "x = 9 mm", "x = 9 km",
               "x = 9 m", "x = 9 kg", "x = 9 g", "x = 9 cm^2", "x = 9 cm²", "x = 9 m^3", "x = 9 units",
-              "x = 9 sq units", "x = 9 cm squared", "x ： 9", "x ＝ 9"],
-    "award": ["x = 2", "X = 2.", "= 2", "x : 2", "x : y = 2 : 1", "x = 8 : 4", "Hence x = 2", "x = 2 cm", "x = 2 m",
+              "x = 9 sq units", "x = 9 cm squared", "x ： 9", "x ＝ 9",
+              "x = 2 m", "x = 2m", "x = 2 g"],                   # "m" and "g" may be unknowns: never read as units
+    "award": ["x = 2", "X = 2.", "= 2", "x : 2", "x : y = 2 : 1", "x = 8 : 4", "Hence x = 2",
               "x = 2 sq units", "x ＝ 2", "9"]}
 
 TABLE = [(["x = 2", other], "2", want) for want, forms in BESIDE_X_IS_2.items() for other in forms] + [
     (["x = 2", "2", "x = 9"], "2", "refer"),                       # the variable comes from any evidencing line
-    (["x = 2", "m = 3", "x = 2m"], "2", "refer"),                  # here m is an unknown, not metres
+    (["Put m = 3", "x = 2", "x = 2m"], "2", "refer"), (["x = 2", "x = 2m", "m : n = 3 : 1"], "2", "refer"),
+    (["x = 2", "x = 2 kg", "x = 2 g"], "2", "refer"),
     (["x = 2", "22) equations", "= 9"], "2", "refer"), (["x = 2", "8 + 118", "= 126"], "2", "refer"),
     (["x = 2", "AB = 10", "= 10"], "2", "award"), (["x = 2", "LHS = 2 + 3", "= 5"], "2", "award"),
     (["x = 2", "y = 3 + 4", "= 7"], "2", "award"), (["x = 18/2", "= 9"], "9", "award"),
@@ -759,6 +761,11 @@ TABLE = [(["x = 2", other], "2", want) for want, forms in BESIDE_X_IS_2.items() 
 @pytest.mark.parametrize("texts, check, want", TABLE)
 def test_which_answers_are_awarded_and_which_go_to_the_teacher(path, texts, check, want):
     assert _outcome(path, texts, check) == want
+
+
+@pytest.mark.parametrize("path, want", [("ppocr", "award"), ("maths", "refer")])
+def test_a_length_in_cm_agrees_only_when_the_reader_writes_it_as_a_unit(path, want):
+    assert _outcome(path, ["x = 2", "x = 2 cm"], "2") == want       # the maths reader's text is the product 2*c*m
 
 
 @pytest.mark.parametrize("latex", [r"x = 9,", r": x = 9", r"x : 9", r"\implies x=9", r"\Rightarrow x = 9,",
