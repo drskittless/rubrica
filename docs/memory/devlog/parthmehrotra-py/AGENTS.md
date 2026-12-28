@@ -25,6 +25,7 @@ Agent: scribe
 - `2026-12-24-53.md` records issue #53.
 - `2026-12-24-54.md` records issue #54.
 - `2026-12-24-59.md` records issue #59.
+- `2026-12-28-59.md` records the issue #59 follow-up.
 
 ## Test
 - Context check.
