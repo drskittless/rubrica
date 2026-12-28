@@ -112,7 +112,7 @@ export default function SheetTesterPage() {
   const total = suggested.reduce((sum, s) => { const [n, d] = s.marks!.split("/").map(Number); return sum + n / (d || 1); }, 0);
   const idle = !busy && !state?.busy;
   const nothing = !sheet && !state?.paper && !state?.scheme;
-  const doc = (s: "scan" | "read" | null | undefined, found: string) => (s === "read" ? found : s === "scan" ? "Uploaded. It is a scan, so KARMA reads it when you press Run." : "Nothing uploaded yet.");
+  const doc = (s: "scan" | "read" | null | undefined, found: string) => (s === "read" ? found : s === "scan" ? "Uploaded. It is a scan, so Rubrica reads it when you press Run." : "Nothing uploaded yet.");
 
   return (
     <div className="space-y-3">
@@ -133,9 +133,9 @@ export default function SheetTesterPage() {
       <Card>
         <div className="mb-3 grid gap-3 md:grid-cols-3">
           <Drop label="1. Question paper" disabled={busy || running || !state} onFile={(f) => paper("paper", f)}
-            note={doc(state?.paper, questions.some((q) => q.text) ? `Read: ${questions.filter((q) => q.text).length} question(s) found.` : found === "english" ? "Uploaded. For English the questions come from the answer scheme." : "Uploaded, but KARMA found no questions in it. You can still add question numbers yourself.")} done={!!state?.paper} />
+            note={doc(state?.paper, questions.some((q) => q.text) ? `Read: ${questions.filter((q) => q.text).length} question(s) found.` : found === "english" ? "Uploaded. For English the questions come from the answer scheme." : "Uploaded, but Rubrica found no questions in it. You can still add question numbers yourself.")} done={!!state?.paper} />
           <Drop label="2. Answer scheme (marking scheme)" disabled={busy || running || !state} onFile={(f) => paper("scheme", f)}
-            note={doc(state?.scheme, !questions.some((q) => q.options.length) ? "Uploaded, but KARMA could not understand its layout. You can still type the expected answers yourself." : found === "english" ? `Read: ${questions.length} question part(s). KARMA checks option letters and short facts; the rest is for the teacher.` : `Read: ${questions.filter((q) => q.options.length).length} question(s), ${questions.filter((q) => q.expected || q.finals?.some(Boolean)).length} with an answer KARMA can check.`)} done={!!state?.scheme} />
+            note={doc(state?.scheme, !questions.some((q) => q.options.length) ? "Uploaded, but Rubrica could not understand its layout. You can still type the expected answers yourself." : found === "english" ? `Read: ${questions.length} question part(s). Rubrica checks option letters and short facts; the rest is for the teacher.` : `Read: ${questions.filter((q) => q.options.length).length} question(s), ${questions.filter((q) => q.expected || q.finals?.some(Boolean)).length} with an answer Rubrica can check.`)} done={!!state?.scheme} />
           <Drop label="3. Student's handwritten booklet" disabled={busy || running || !state} onFile={upload}
             note={sheet ? `Uploaded: ${sheet.pages.length} page(s).` : "Nothing uploaded yet."} done={!!sheet} />
         </div>
@@ -150,7 +150,7 @@ export default function SheetTesterPage() {
           {!running && state?.busy && <span className="text-sm text-slate-600">Another answer sheet is being checked. Please wait.</span>}
         </div>
         <p role="status" className="mt-2 text-sm text-slate-600">
-          {busy ? "Working…" : !sheet ? "Upload the student's booklet to start. Files stay on this computer until you press Clear all, replace them or restart KARMA."
+          {busy ? "Working…" : !sheet ? "Upload the student's booklet to start. Files stay on this computer until you press Clear all, replace them or restart Rubrica."
             : sheet.status === "ready" ? `${sheet.pages.length} page(s) ready. Turn any page that is not upright, then press Run.`
             : sheet.status === "done" ? `Finished: ${answers.length} answer(s) found.${unchecked ? ` ${unchecked} page(s) turned since then: press Run again.` : ""}`
             : sheet.status === "cancelled" ? `Cancelled. ${unchecked} page(s) not fully checked.` : sheet.status === "failed" ? sheet.message : ""}
@@ -160,7 +160,7 @@ export default function SheetTesterPage() {
 
       {report && <Notice tone={report.problems.length ? "warn" : "info"}>
         <strong>Answer scheme: {report.questions} question(s){report.parts > report.questions ? ` with ${report.parts} parts` : ""} found on {report.pages} of {report.pages_total} page(s), worth {report.marks} marks{report.printed_marks ? ` (the paper says ${report.printed_marks})` : ""}.</strong>
-        {report.blocked && <span className="block font-semibold">The scheme is not complete, so KARMA suggests no marks. Upload the full scheme, or type the expected answers.</span>}
+        {report.blocked && <span className="block font-semibold">The scheme is not complete, so Rubrica suggests no marks. Upload the full scheme, or type the expected answers.</span>}
         {report.problems.map((p) => <span key={p} className="block">{p}</span>)}
       </Notice>}
 
@@ -213,7 +213,7 @@ export default function SheetTesterPage() {
                   <button onClick={() => open(b)} aria-current={selected === b.id || boxes.find((x) => x.id === selected)?.answer === b.id}
                     className="w-full rounded border border-slate-200 px-2 py-1.5 text-left text-sm hover:bg-slate-50 aria-[current=true]:border-indigo-600 aria-[current=true]:bg-indigo-50">
                     <strong>{names.get(b.id)}</strong> · page {b.page_no} · {b.confidence ? `finding ${pct(b.confidence)}` : "found by its written label"}
-                    <span className="block text-xs">{b.question ? "" : b.note || "No question number"}{b.question_from === "read" ? "Number read by KARMA, please check" : b.question_from === "order" ? "Number not clear, please confirm" : ""}
+                    <span className="block text-xs">{b.question ? "" : b.note || "No question number"}{b.question_from === "read" ? "Number read by Rubrica, please check" : b.question_from === "order" ? "Number not clear, please confirm" : ""}
                       {b.suggestion ? b.suggestion.marks ? ` · suggested ${b.suggestion.marks} of ${questions.find((q) => q.id === b.question)?.marks}` : " · for the teacher" : ""}</span>
                     <span className="block text-xs text-slate-600">{boxes.filter((x) => x.answer === b.id).length} piece(s) of evidence{visible(b) ? "" : " · box hidden"}</span>
                   </button>
@@ -257,10 +257,10 @@ function AnswerCard({ answer, name, questions, idle, onNumber, onQuestion, onSug
           </select>
         </Field>
         {answer.label && <p>Label on the page, as read: <strong>{answer.label}</strong></p>}
-        {answer.question_from === "order" && <div className="text-amber-800"><p>KARMA guessed this number from the order of the answers{answer.note ? `: ${answer.note}` : ""}. Please check it.</p>
+        {answer.question_from === "order" && <div className="text-amber-800"><p>Rubrica guessed this number from the order of the answers{answer.note ? `: ${answer.note}` : ""}. Please check it.</p>
           <Button tone="secondary" disabled={!idle} onClick={() => void onNumber(answer.question!)}>This number is right</Button></div>}
         {!answer.question && answer.note && <p className="text-amber-800">Not matched: {answer.note}.</p>}
-        {answer.question_from === "read" && <p className="text-amber-800">KARMA read this number. Please check it.</p>}
+        {answer.question_from === "read" && <p className="text-amber-800">Rubrica read this number. Please check it.</p>}
         {!q && <div className="flex items-end gap-2">
           <Field label="Or add a question number"><input className={inputCls} inputMode="numeric" maxLength={2} value={adding} onChange={(e) => setAdding(e.target.value.replace(/\D/g, ""))} /></Field>
           <Button tone="secondary" disabled={!idle || !Number(adding) || questions.some((x) => x.id === `Q${Number(adding)}`)} onClick={() => void add()}>Add</Button>
@@ -275,7 +275,7 @@ function AnswerCard({ answer, name, questions, idle, onNumber, onQuestion, onSug
           <Field label="Marks"><input className={inputCls} value={marks} maxLength={10} onChange={(e) => setMarks(e.target.value)} /></Field>
           <Button tone="secondary" disabled={!idle || (marks === q.marks && expected === q.expected)} onClick={() => void onQuestion(q.id, marks, expected)}>Save expected answer</Button>
         </div>}
-        <p><strong>Read by KARMA</strong>{answer.reading_confidence != null ? ` (reading confidence ${pct(answer.reading_confidence)})` : ""}:</p>
+        <p><strong>Read by Rubrica</strong>{answer.reading_confidence != null ? ` (reading confidence ${pct(answer.reading_confidence)})` : ""}:</p>
         <pre className="whitespace-pre-wrap rounded bg-slate-50 p-2 text-xs">{(s?.read.length ? s.read.map((l) => l.text).join("\n") : answer.reading) || "Nothing was read."}</pre>
         <Button disabled={!idle || !q || marks !== q.marks || expected !== q.expected} onClick={onSuggest}>Suggest marks</Button>
         {s && <Notice tone={s.marks ? "info" : "warn"}>

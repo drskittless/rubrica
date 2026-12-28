@@ -89,7 +89,7 @@ def check(scheme: str, marks: str, rows: list[dict]) -> dict:
         letter, text, row = found
         out |= said(f"({letter})", row, letter in wanted, shown)
         if letter not in wanted:
-            return out | {"reason": f"KARMA read option ({letter}), but the scheme says {shown}. The teacher checks it."}
+            return out | {"reason": f"Rubrica read option ({letter}), but the scheme says {shown}. The teacher checks it."}
         whole = " ".join([text, *(r["text"] for r in rows[rows.index(row) + 1:])]).strip()
         printed = re.sub(r"\(\s*\d\s*\)\s*$", "", re.split(rf"\(?\s*{letter}\s*\)\s*[-–—]*", scheme, maxsplit=1, flags=re.I)[-1].split(" / (")[0]).strip()
         if whole and len(_words(whole)) > 1 and len(_words(printed)) > 1 and not sheet_choice.similar(whole, printed):

@@ -226,7 +226,7 @@ class SheetTester:
         with self._lock:
             sheet = self._sheets.get(user)
             if self._running is not None:
-                raise TesterBusy("KARMA is busy with an answer sheet; try again when it has finished")
+                raise TesterBusy("Rubrica is busy with an answer sheet; try again when it has finished")
             todo = self._groups(sheet, answer_id) if sheet else []
             if not todo:
                 raise ValueError("no answer has a question number yet")
@@ -420,7 +420,7 @@ class SheetTester:
                 report = self._papers[user].report if user in self._papers else None
             stop = ""
             if report and report["blocked"] and not (q and q["edited"]):
-                stop = "The answer scheme is not complete, so KARMA does not mark: " + "; ".join(report["problems"][:3])
+                stop = "The answer scheme is not complete, so Rubrica does not mark: " + "; ".join(report["problems"][:3])
             elif subject == "english" and any(a["question_from"] == "order" for _, a in group):
                 stop = "Confirm the question number first: " + next(a["note"] for _, a in group if a["question_from"] == "order") + "."
             if stop:
